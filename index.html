@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>IT Asset System</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  
+</head>
+
+<body>
+
+<!-- WRAPPER (ONLY APP CONTENT) -->
+<div class="app-wrapper">
+
+  <div id="folderMenu" class="context-menu">
+  <div onclick="renameFolder(window.selectedFolder)">✏️ Rename</div>
+  <div onclick="deleteFolder(window.selectedFolder)">🗑️ Delete</div>
+</div>
+
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+
+  <div class="sidebar-top">
+
+    <div id="userInfo" class="user-box">
+      <div class="avatar" id="avatar">U</div>
+      <div>
+        <div id="usernameLabel">Guest</div>
+        <small id="roleLabel">Not logged in</small>
+      </div>
+    </div>
+
+    <h2>IT Asset</h2>
+
+    <a href="#" onclick="showSection('dashboard')">📊 Dashboard</a>
+    <a href="#" onclick="showSection('assets')">📦 Assets</a>
+    <a href="#" onclick="showSection('add')">➕ Add Asset</a>
+    <a href="#" onclick="showSection('reports')">📈 Reports</a>
+    <a href="#" id="adminLink" onclick="showSection('admin')">🧾 Activity Log</a>
+    <a href="#" id="usersLink" onclick="showSection('users')">👤 Manage Users</a>
+
+  </div>
+
+  <!-- BOTTOM SECTION -->
+  <div class="sidebar-bottom">
+
+    <a href="#" id="loginBtn" onclick="openLoginModal()">🔐 Login</a>
+    <a href="#" onclick="logout()">🚪 Logout</a>
+
+  </div>
+
+</div>
+
+  <!-- MAIN -->
+  <div class="main">
+    <div class="topbar">
+  <div class="topbar-left">
+    <h2 id="pageTitle">Dashboard</h2>
+  </div>
+
+  <div class="topbar-right">
+    <input id="globalSearch" placeholder="Search assets..." />
+    <div class="user-chip">
+      <span id="topUser">Guest</span>
+    </div>
+  </div>
+</div>
+
+    <div id="toast" class="toast"></div>
+
+    <div class="content">
+
+      <!-- DASHBOARD -->
+      <section id="dashboard" class="section active">
+        <h1>Dashboard</h1>
+
+        <div class="dashboard-grid">
+
+          <div class="kpi-card" onclick="showBreakdown('all')">
+            <h3>Total Assets</h3>
+            <span id="totalAssets">0</span>
+          </div>
+
+          <div class="kpi-card" onclick="showBreakdown('Active')">
+            <h3>Active</h3>
+            <span id="activeCount">0</span>
+          </div>
+
+          <div class="kpi-card" onclick="showBreakdown('Repair')">
+            <h3>Repair</h3>
+            <span id="repairCount">0</span>
+          </div>
+
+          <div class="kpi-card" onclick="showBreakdown('Retired')">
+            <h3>Retired</h3>
+            <span id="retiredCount">0</span>
+          </div>
+
+        </div>
+
+        <div class="card chart-card">
+          <h3>Analytics Overview</h3>
+
+          <select id="chartType">
+            <option value="status">Assets by Status</option>
+            <option value="category">Assets by Category</option>
+            <option value="department">Assets by Department</option>
+          </select>
+
+          <div class="chart-wrapper">
+            <canvas id="analyticsChart"></canvas>
+          </div>
+
+        </div>
+
+      </section>
+
+      <!-- ADD -->
+      <section id="add" class="section">
+        <h1>Add Asset</h1>
+
+        <div class="card">
+          <input id="assetName" placeholder="Asset Name">
+          <input id="serialNumber" placeholder="Serial Number">
+          <input id="brandModel" placeholder="Brand / Model">
+
+          <select id="department">
+            <option value="">Department</option>
+            <option value="IT">IT</option>
+            <option value="HR">HR</option>
+            <option value="Finance">Finance</option>
+            <option value="Operations">Operations</option>
+          </select>
+
+          <select id="category">
+            <option value="">Category</option>
+            <option value="Laptop">Laptop</option>
+            <option value="Desktop">Desktop</option>
+            <option value="Printer">Printer</option>
+            <option value="POS">POS</option>
+            <option value="POS Printer">POS Printer</option>
+            <option value="POS Scanner">POS Scanner</option>
+            <option value="POS Monitor">POS Monitor</option>
+            <option value="POS Keyboard">POS Keyboard</option>
+            <option value="Monitor">Monitor</option>
+            <option value="HHT">HHT</option>
+          </select>
+
+          <select id="status">
+            <option value="Active">Active</option>
+            <option value="Repair">Repair</option>
+            <option value="Retired">Retired</option>
+          </select>
+
+          <button onclick="addAsset()">Add Asset</button>
+          <input type="file" id="excelFile" accept=".xlsx,.xls" />
+          <button onclick="importExcel()">📥 Import Excel</button>
+
+          <div class="card">
+            <h3>Recently Added Assets</h3>
+            <div id="recentAssets"></div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ASSETS -->
+      <section id="assets" class="section">
+        <h1>Assets</h1>
+
+        <div class="card">
+          <input id="searchInput" placeholder="Search assets...">
+        </div>
+
+        <div id="assetList"></div>
+      </section>
+
+      <!-- REPORTS -->
+      <section id="reports" class="section">
+
+  <h1>Reports Center</h1>
+
+  
+
+  <div class="card">
+    <h3>Department Summary</h3>
+    <div id="departmentReport"></div>
+  </div>
+
+  <div class="card">
+
+  <h3>Export Report Generator</h3>
+
+  <div class="report-filters">
+
+    <!-- STATUS FILTER -->
+    <label>Status</label>
+    <select id="exportStatus">
+      <option value="all">All Status</option>
+      <option value="Active">Active</option>
+      <option value="Repair">Repair</option>
+      <option value="Retired">Retired</option>
+    </select>
+
+    <!-- CATEGORY FILTER -->
+    <label>Category</label>
+    <select id="exportCategory">
+      <option value="all">All Categories</option>
+    </select>
+
+  </div>
+
+  <div class="report-actions">
+    <button onclick="exportPDF()">📄 Export PDF</button>
+    <button onclick="exportExcel()">📥 Export Excel</button>
+  </div>
+
+</div>
+
+</section>
+
+      <section id="admin" class="section">
+      <h1>Activity Log</h1>
+      <div class="card">
+      <div id="activityLog"></div>
+      </div>
+      </section>
+
+      <section id="users" class="section">
+      <h1>Manage Users</h1>
+
+      <div class="card">
+        <button onclick="openAddUser()">➕ Add User</button>
+      </div>
+
+      <div class="card">
+        <div id="userList"></div>
+      </div>
+      </section>
+
+    </div>
+  </div>
+
+</div> <!-- END app-wrapper -->
+
+<!-- ================= MODALS (OUTSIDE WRAPPER) ================= -->
+
+<!-- LOGIN -->
+<div id="loginModal" class="modal">
+  <div class="modal-content">
+    <h2>Login</h2>
+
+    <input id="loginUser" placeholder="Username">
+    <input id="loginPass" type="password" placeholder="Password">
+
+    <div class="modal-actions">
+      <button onclick="login()">Login</button>
+      <button onclick="closeLoginModal()">Cancel</button>
+    </div>
+
+    <p id="loginError"></p>
+  </div>
+</div>
+
+<!-- EDIT -->
+<div id="editModal" class="modal">
+  <div class="modal-content">
+    <h2>Edit Asset</h2>
+
+    <input id="editName" placeholder="Asset Name">
+    <input id="editSN" placeholder="Serial Number">
+    <input id="editBrandModel" placeholder="Brand / Model">
+
+    <select id="editStatus">
+      <option value="Active">Active</option>
+      <option value="Repair">Repair</option>
+      <option value="Retired">Retired</option>
+    </select>
+
+    <div class="modal-actions">
+      <button onclick="saveEdit()">Save</button>
+      <button onclick="closeModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- DELETE -->
+<div id="confirmModal" class="modal">
+  <div class="modal-content">
+    <h2>Confirm Delete</h2>
+    <p>Are you sure?</p>
+
+    <div class="modal-actions">
+      <button id="confirmYes">Yes</button>
+      <button onclick="closeConfirm()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- BREAKDOWN -->
+<div id="breakdownModal" class="modal">
+  <div class="modal-content">
+    <h2 id="breakdownTitle">Breakdown</h2>
+    <div id="breakdownContent"></div>
+
+    <div class="modal-actions">
+      <button onclick="closeBreakdown()">Close</button>
+    </div>
+  </div>
+</div>
+
+<div id="userModal" class="modal">
+  <div class="modal-content">
+    <h2 id="userModalTitle">Add User</h2>
+
+    <input id="userUsername" placeholder="Username">
+    <input id="userPassword" type="password" placeholder="Password">
+
+    <select id="userRole">
+      <option value="staff">Staff</option>
+      <option value="admin">Admin</option>
+    </select>
+
+    <div class="modal-actions">
+      <button onclick="saveUser()">Save</button>
+      <button onclick="closeUserModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<!-- AutoTable plugin (IMPORTANT: must come AFTER jsPDF) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<div id="importPreviewModal" class="modal">
+
+  <div class="modal-content">
+
+    <h2>Import Assets</h2>
+
+    <input
+      id="importFolderName"
+      placeholder="Folder Name"
+    >
+
+    <select id="importDepartment">
+
+      <option value="IT">IT</option>
+      <option value="HR">HR</option>
+      <option value="Finance">Finance</option>
+      <option value="Operations">Operations</option>
+
+    </select>
+
+    <div
+      id="importPreviewList"
+      style="
+        max-height:300px;
+        overflow:auto;
+        margin-top:10px;
+      "
+    ></div>
+
+    <div class="modal-actions">
+
+      <button onclick="confirmImportAssets()">
+        Import
+      </button>
+
+      <button onclick="closeImportPreview()">
+        Cancel
+      </button>
+
+    </div>
+
+  </div>
+
+</div>
+
+<script type="module" src="app.js"></script>
+
+</body>
+</html>

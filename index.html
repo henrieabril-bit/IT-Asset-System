@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="IT asset tracking system for inventory, reports and user management.">
+  <meta name="theme-color" content="#0a0f1c">
   <title>IT Asset System</title>
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -14,58 +16,72 @@
 <div class="app-wrapper">
 
   <div id="folderMenu" class="context-menu">
-  <div onclick="renameFolder(window.selectedFolder)">✏️ Rename</div>
-  <div onclick="deleteFolder(window.selectedFolder)">🗑️ Delete</div>
-</div>
+    <div onclick="renameFolder(window.selectedFolder)">✏️ Rename</div>
+    <div onclick="deleteFolder(window.selectedFolder)">🗑️ Delete</div>
+  </div>
+
+  <div id="sidebarOverlay" class="sidebar-overlay" onclick="toggleSidebar(false)"></div>
 
   <!-- SIDEBAR -->
-  <div class="sidebar">
+  <aside class="sidebar" id="sidebar">
 
-  <div class="sidebar-top">
-
-    <div id="userInfo" class="user-box">
-      <div class="avatar" id="avatar">U</div>
-      <div>
-        <div id="usernameLabel">Guest</div>
-        <small id="roleLabel">Not logged in</small>
+    <div class="sidebar-brand">
+      <div class="brand-mark">IT</div>
+      <div class="brand-text">
+        <strong>Asset System</strong>
+        <small>Inventory control</small>
       </div>
     </div>
 
-    <h2>IT Asset</h2>
+    <div class="sidebar-top">
+      <div class="nav-label">Workspace</div>
 
-    <a href="#" onclick="showSection('dashboard')">📊 Dashboard</a>
-    <a href="#" onclick="showSection('assets')">📦 Assets</a>
-    <a href="#" onclick="showSection('add')">➕ Add Asset</a>
-    <a href="#" onclick="showSection('reports')">📈 Reports</a>
-    <a href="#" id="adminLink" onclick="showSection('admin')">🧾 Activity Log</a>
-    <a href="#" id="usersLink" onclick="showSection('users')">👤 Manage Users</a>
+      <a href="#" onclick="showSection('dashboard')"><span class="nav-icon">📊</span> Dashboard</a>
+      <a href="#" onclick="showSection('assets')"><span class="nav-icon">📦</span> Assets</a>
+      <a href="#" onclick="showSection('add')"><span class="nav-icon">➕</span> Add Asset</a>
+      <a href="#" onclick="showSection('reports')"><span class="nav-icon">📈</span> Reports</a>
+      <a href="#" id="adminLink" onclick="showSection('admin')"><span class="nav-icon">🧾</span> Activity Log</a>
+      <a href="#" id="usersLink" onclick="showSection('users')"><span class="nav-icon">👤</span> Manage Users</a>
+    </div>
 
-  </div>
+    <!-- BOTTOM SECTION -->
+    <div class="sidebar-bottom">
 
-  <!-- BOTTOM SECTION -->
-  <div class="sidebar-bottom">
+      <div id="userInfo" class="user-box">
+        <div class="avatar" id="avatar">U</div>
+        <div class="user-meta">
+          <div id="usernameLabel">Guest</div>
+          <small id="roleLabel">Not logged in</small>
+        </div>
+      </div>
 
-    <a href="#" id="loginBtn" onclick="openLoginModal()">🔐 Login</a>
-    <a href="#" onclick="logout()">🚪 Logout</a>
+      <a href="#" id="loginBtn" onclick="openLoginModal()">🔐 Login</a>
+      <a href="#" onclick="logout()">🚪 Logout</a>
 
-  </div>
+    </div>
 
-</div>
+  </aside>
 
   <!-- MAIN -->
   <div class="main">
-    <div class="topbar">
-  <div class="topbar-left">
-    <h2 id="pageTitle">Dashboard</h2>
-  </div>
 
-  <div class="topbar-right">
-    <input id="globalSearch" placeholder="Search assets..." aria-label="Search assets" />
-    <div class="user-chip">
-      <span id="topUser">Guest</span>
-    </div>
-  </div>
-</div>
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="menuToggle" class="icon-btn menu-toggle" type="button" aria-label="Toggle menu" aria-expanded="false">☰</button>
+        <h2 id="pageTitle">Dashboard</h2>
+      </div>
+
+      <div class="topbar-right">
+        <div class="search-box">
+          <span class="search-icon">🔍</span>
+          <input id="globalSearch" placeholder="Search assets..." aria-label="Search assets" />
+        </div>
+
+        <div class="user-chip">
+          <span id="topUser">Guest</span>
+        </div>
+      </div>
+    </header>
 
     <div id="toast" class="toast"></div>
 
@@ -73,43 +89,78 @@
 
       <!-- DASHBOARD -->
       <section id="dashboard" class="section active">
-        <h1>Dashboard</h1>
+        <div class="section-head">
+          <div>
+            <h1>Dashboard</h1>
+            <p class="section-sub">Overview of your IT inventory</p>
+          </div>
+        </div>
 
         <div class="dashboard-grid">
 
-          <div class="kpi-card" onclick="showBreakdown('all')">
-            <h3>Total Assets</h3>
-            <span id="totalAssets">0</span>
+          <div class="kpi-card kpi-total" onclick="showBreakdown('all')">
+            <div class="kpi-icon">📦</div>
+            <div class="kpi-body">
+              <h3>Total Assets</h3>
+              <span id="totalAssets">0</span>
+            </div>
           </div>
 
-          <div class="kpi-card" onclick="showBreakdown('Active')">
-            <h3>Active</h3>
-            <span id="activeCount">0</span>
+          <div class="kpi-card kpi-active" onclick="showBreakdown('Active')">
+            <div class="kpi-icon">✅</div>
+            <div class="kpi-body">
+              <h3>Active</h3>
+              <span id="activeCount">0</span>
+            </div>
           </div>
 
-          <div class="kpi-card" onclick="showBreakdown('Repair')">
-            <h3>Repair</h3>
-            <span id="repairCount">0</span>
+          <div class="kpi-card kpi-repair" onclick="showBreakdown('Repair')">
+            <div class="kpi-icon">🛠️</div>
+            <div class="kpi-body">
+              <h3>Repair</h3>
+              <span id="repairCount">0</span>
+            </div>
           </div>
 
-          <div class="kpi-card" onclick="showBreakdown('Retired')">
-            <h3>Retired</h3>
-            <span id="retiredCount">0</span>
+          <div class="kpi-card kpi-retired" onclick="showBreakdown('Retired')">
+            <div class="kpi-icon">🗄️</div>
+            <div class="kpi-body">
+              <h3>Retired</h3>
+              <span id="retiredCount">0</span>
+            </div>
           </div>
 
         </div>
 
-        <div class="card chart-card">
-          <h3>Analytics Overview</h3>
+        <div class="dashboard-lower">
 
-          <select id="chartType">
-            <option value="status">Assets by Status</option>
-            <option value="category">Assets by Category</option>
-            <option value="department">Assets by Department</option>
-          </select>
+          <div class="card chart-card">
+            <div class="card-head">
+              <h3>Analytics Overview</h3>
 
-          <div class="chart-wrapper">
-            <canvas id="analyticsChart"></canvas>
+              <select id="chartType" aria-label="Chart type">
+                <option value="status">Assets by Status</option>
+                <option value="category">Assets by Category</option>
+                <option value="department">Assets by Department</option>
+              </select>
+            </div>
+
+            <div class="chart-wrapper">
+              <canvas id="analyticsChart"></canvas>
+            </div>
+          </div>
+
+          <div class="card health-card">
+            <div class="card-head">
+              <h3>Data Health</h3>
+              <span id="healthBadge" class="health-badge ok">OK</span>
+            </div>
+
+            <p id="healthText" class="text-muted">Checking serial numbers...</p>
+
+            <button class="btn secondary small" onclick="showDuplicateSerials()">
+              View duplicates
+            </button>
           </div>
 
         </div>
@@ -118,59 +169,111 @@
 
       <!-- ADD -->
       <section id="add" class="section">
-        <h1>Add Asset</h1>
+        <div class="section-head">
+          <div>
+            <h1>Add Asset</h1>
+            <p class="section-sub">Register a new device or import from Excel</p>
+          </div>
+        </div>
 
-        <div class="card">
-          <input id="assetName" placeholder="Asset Name">
-          <input id="serialNumber" placeholder="Serial Number">
-          <input id="brandModel" placeholder="Brand / Model">
+        <div class="card form-card">
+          <div class="form-grid">
+            <label class="field">
+              <span>Asset Name</span>
+              <input id="assetName" placeholder="e.g. Dell Latitude 5540">
+            </label>
 
-          <select id="department">
-            <option value="">Department</option>
-            <option value="IT">IT</option>
-            <option value="HR">HR</option>
-            <option value="Finance">Finance</option>
-            <option value="Operations">Operations</option>
-          </select>
+            <label class="field">
+              <span>Serial Number</span>
+              <input id="serialNumber" placeholder="e.g. SN-123456">
+            </label>
 
-          <select id="category">
-            <option value="">Category</option>
-            <option value="Laptop">Laptop</option>
-            <option value="Desktop">Desktop</option>
-            <option value="Printer">Printer</option>
-            <option value="POS">POS</option>
-            <option value="POS Printer">POS Printer</option>
-            <option value="POS Scanner">POS Scanner</option>
-            <option value="POS Monitor">POS Monitor</option>
-            <option value="POS Keyboard">POS Keyboard</option>
-            <option value="Monitor">Monitor</option>
-            <option value="HHT">HHT</option>
-          </select>
+            <label class="field">
+              <span>Brand / Model</span>
+              <input id="brandModel" placeholder="e.g. Dell / Latitude 5540">
+            </label>
 
-          <select id="status">
-            <option value="Active">Active</option>
-            <option value="Repair">Repair</option>
-            <option value="Retired">Retired</option>
-          </select>
+            <label class="field">
+              <span>Department</span>
+              <select id="department">
+                <option value="">Select department</option>
+                <option value="IT">IT</option>
+                <option value="HR">HR</option>
+                <option value="Finance">Finance</option>
+                <option value="Operations">Operations</option>
+              </select>
+            </label>
 
-          <button onclick="addAsset()">Add Asset</button>
-          <input type="file" id="excelFile" accept=".xlsx,.xls" />
-          <button onclick="importExcel()">📥 Import Excel</button>
+            <label class="field">
+              <span>Category</span>
+              <select id="category">
+                <option value="">Select category</option>
+                <option value="Laptop">Laptop</option>
+                <option value="Desktop">Desktop</option>
+                <option value="Printer">Printer</option>
+                <option value="POS">POS</option>
+                <option value="POS Printer">POS Printer</option>
+                <option value="POS Scanner">POS Scanner</option>
+                <option value="POS Monitor">POS Monitor</option>
+                <option value="POS Keyboard">POS Keyboard</option>
+                <option value="Monitor">Monitor</option>
+                <option value="HHT">HHT</option>
+              </select>
+            </label>
 
-          <div class="card">
-            <h3>Recently Added Assets</h3>
-            <div id="recentAssets"></div>
+            <label class="field">
+              <span>Status</span>
+              <select id="status">
+                <option value="Active">Active</option>
+                <option value="Repair">Repair</option>
+                <option value="Retired">Retired</option>
+              </select>
+            </label>
           </div>
 
+          <div class="form-actions">
+            <button class="btn primary" onclick="addAsset()">Add Asset</button>
+          </div>
+        </div>
+
+        <div class="card form-card">
+          <div class="card-head">
+            <h3>Import from Excel</h3>
+          </div>
+
+          <p class="text-muted form-hint">
+            Upload an .xlsx/.xls file to preview rows before importing.
+          </p>
+
+          <div class="import-row">
+            <input type="file" id="excelFile" accept=".xlsx,.xls" aria-label="Excel file">
+            <button class="btn secondary" onclick="importExcel()">📥 Import Excel</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Recently Added Assets</h3>
+          </div>
+
+          <div id="recentAssets"></div>
         </div>
       </section>
 
       <!-- ASSETS -->
       <section id="assets" class="section">
-        <h1>Assets</h1>
+        <div class="section-head">
+          <div>
+            <h1>Assets</h1>
+            <p class="section-sub">All registered equipment, grouped by category</p>
+          </div>
+        </div>
 
-        <div class="card">
-          <input id="searchInput" placeholder="Search assets..." aria-label="Search assets">
+        <div class="card search-card">
+          <div class="search-box">
+            <span class="search-icon">🔍</span>
+            <input id="searchInput" placeholder="Search by name, serial number or brand..." aria-label="Search assets">
+          </div>
         </div>
 
         <div id="assetList"></div>
@@ -178,65 +281,85 @@
 
       <!-- REPORTS -->
       <section id="reports" class="section">
+        <div class="section-head">
+          <div>
+            <h1>Reports Center</h1>
+            <p class="section-sub">Summaries and exportable reports</p>
+          </div>
+        </div>
 
-  <h1>Reports Center</h1>
+        <div class="reports-grid">
 
-  
+          <div class="card">
+            <div class="card-head">
+              <h3>Department Summary</h3>
+            </div>
+            <div id="departmentReport"></div>
+          </div>
 
-  <div class="card">
-    <h3>Department Summary</h3>
-    <div id="departmentReport"></div>
-  </div>
+          <div class="card">
+            <div class="card-head">
+              <h3>Export Report Generator</h3>
+            </div>
 
-  <div class="card">
+            <div class="report-filters">
+              <label class="field">
+                <span>Status</span>
+                <select id="exportStatus">
+                  <option value="all">All Status</option>
+                  <option value="Active">Active</option>
+                  <option value="Repair">Repair</option>
+                  <option value="Retired">Retired</option>
+                </select>
+              </label>
 
-  <h3>Export Report Generator</h3>
+              <label class="field">
+                <span>Category</span>
+                <select id="exportCategory">
+                  <option value="all">All Categories</option>
+                </select>
+              </label>
+            </div>
 
-  <div class="report-filters">
+            <div class="report-actions">
+              <button class="btn primary" onclick="exportPDF()">📄 Export PDF</button>
+              <button class="btn secondary" onclick="exportExcel()">📥 Export Excel</button>
+            </div>
+          </div>
 
-    <!-- STATUS FILTER -->
-    <label>Status</label>
-    <select id="exportStatus">
-      <option value="all">All Status</option>
-      <option value="Active">Active</option>
-      <option value="Repair">Repair</option>
-      <option value="Retired">Retired</option>
-    </select>
-
-    <!-- CATEGORY FILTER -->
-    <label>Category</label>
-    <select id="exportCategory">
-      <option value="all">All Categories</option>
-    </select>
-
-  </div>
-
-  <div class="report-actions">
-    <button onclick="exportPDF()">📄 Export PDF</button>
-    <button onclick="exportExcel()">📥 Export Excel</button>
-  </div>
-
-</div>
-
-</section>
-
-      <section id="admin" class="section">
-      <h1>Activity Log</h1>
-      <div class="card">
-      <div id="activityLog"></div>
-      </div>
+        </div>
       </section>
 
+      <!-- ACTIVITY LOG -->
+      <section id="admin" class="section">
+        <div class="section-head">
+          <div>
+            <h1>Activity Log</h1>
+            <p class="section-sub">Latest actions across the system</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div id="activityLog"></div>
+        </div>
+      </section>
+
+      <!-- USERS -->
       <section id="users" class="section">
-      <h1>Manage Users</h1>
+        <div class="section-head">
+          <div>
+            <h1>Manage Users</h1>
+            <p class="section-sub">Accounts and roles</p>
+          </div>
+        </div>
 
-      <div class="card">
-        <button onclick="openAddUser()">➕ Add User</button>
-      </div>
+        <div class="card toolbar-card">
+          <button class="btn primary" onclick="openAddUser()">➕ Add User</button>
+        </div>
 
-      <div class="card">
-        <div id="userList"></div>
-      </div>
+        <div class="card">
+          <div id="userList"></div>
+        </div>
       </section>
 
     </div>
@@ -249,38 +372,65 @@
 <!-- LOGIN -->
 <div id="loginModal" class="modal">
   <div class="modal-content">
-    <h2>Login</h2>
-
-    <input id="loginUser" placeholder="Username" autocomplete="username" aria-label="Username">
-    <input id="loginPass" type="password" placeholder="Password" autocomplete="current-password" aria-label="Password">
-
-    <div class="modal-actions">
-      <button onclick="login()">Login</button>
-      <button onclick="closeLoginModal()">Cancel</button>
+    <div class="modal-header">
+      <h2>Login</h2>
+      <button class="icon-btn" type="button" onclick="closeLoginModal()" aria-label="Close">✕</button>
     </div>
 
-    <p id="loginError"></p>
+    <label class="field">
+      <span>Username</span>
+      <input id="loginUser" placeholder="Username" autocomplete="username">
+    </label>
+
+    <label class="field">
+      <span>Password</span>
+      <input id="loginPass" type="password" placeholder="Password" autocomplete="current-password">
+    </label>
+
+    <div class="modal-actions">
+      <button class="btn secondary" onclick="closeLoginModal()">Cancel</button>
+      <button class="btn primary" onclick="login()">Login</button>
+    </div>
+
+    <p id="loginError" class="form-error"></p>
   </div>
 </div>
 
 <!-- EDIT -->
 <div id="editModal" class="modal">
   <div class="modal-content">
-    <h2>Edit Asset</h2>
+    <div class="modal-header">
+      <h2>Edit Asset</h2>
+      <button class="icon-btn" type="button" onclick="closeModal()" aria-label="Close">✕</button>
+    </div>
 
-    <input id="editName" placeholder="Asset Name">
-    <input id="editSN" placeholder="Serial Number">
-    <input id="editBrandModel" placeholder="Brand / Model">
+    <label class="field">
+      <span>Asset Name</span>
+      <input id="editName" placeholder="Asset Name">
+    </label>
 
-    <select id="editStatus">
-      <option value="Active">Active</option>
-      <option value="Repair">Repair</option>
-      <option value="Retired">Retired</option>
-    </select>
+    <label class="field">
+      <span>Serial Number</span>
+      <input id="editSN" placeholder="Serial Number">
+    </label>
+
+    <label class="field">
+      <span>Brand / Model</span>
+      <input id="editBrandModel" placeholder="Brand / Model">
+    </label>
+
+    <label class="field">
+      <span>Status</span>
+      <select id="editStatus">
+        <option value="Active">Active</option>
+        <option value="Repair">Repair</option>
+        <option value="Retired">Retired</option>
+      </select>
+    </label>
 
     <div class="modal-actions">
-      <button onclick="saveEdit()">Save</button>
-      <button onclick="closeModal()">Cancel</button>
+      <button class="btn secondary" onclick="closeModal()">Cancel</button>
+      <button class="btn primary" onclick="saveEdit()">Save</button>
     </div>
   </div>
 </div>
@@ -288,12 +438,16 @@
 <!-- DELETE -->
 <div id="confirmModal" class="modal">
   <div class="modal-content">
-    <h2>Confirm Delete</h2>
-    <p>Are you sure?</p>
+    <div class="modal-header">
+      <h2>Confirm Delete</h2>
+      <button class="icon-btn" type="button" onclick="closeConfirm()" aria-label="Close">✕</button>
+    </div>
+
+    <p class="text-muted">Are you sure you want to delete this asset? This cannot be undone.</p>
 
     <div class="modal-actions">
-      <button id="confirmYes">Yes</button>
-      <button onclick="closeConfirm()">Cancel</button>
+      <button class="btn secondary" onclick="closeConfirm()">Cancel</button>
+      <button id="confirmYes" class="btn danger">Delete</button>
     </div>
   </div>
 </div>
@@ -301,30 +455,76 @@
 <!-- BREAKDOWN -->
 <div id="breakdownModal" class="modal">
   <div class="modal-content">
-    <h2 id="breakdownTitle">Breakdown</h2>
+    <div class="modal-header">
+      <h2 id="breakdownTitle">Breakdown</h2>
+      <button class="icon-btn" type="button" onclick="closeBreakdown()" aria-label="Close">✕</button>
+    </div>
+
     <div id="breakdownContent"></div>
+  </div>
+</div>
+
+<!-- USER -->
+<div id="userModal" class="modal">
+  <div class="modal-content">
+    <div class="modal-header">
+      <h2 id="userModalTitle">Add User</h2>
+      <button class="icon-btn" type="button" onclick="closeUserModal()" aria-label="Close">✕</button>
+    </div>
+
+    <label class="field">
+      <span>Username</span>
+      <input id="userUsername" placeholder="Username">
+    </label>
+
+    <label class="field">
+      <span>Password</span>
+      <input id="userPassword" type="password" placeholder="Leave blank to keep current password">
+    </label>
+
+    <label class="field">
+      <span>Role</span>
+      <select id="userRole">
+        <option value="staff">Staff</option>
+        <option value="admin">Admin</option>
+      </select>
+    </label>
 
     <div class="modal-actions">
-      <button onclick="closeBreakdown()">Close</button>
+      <button class="btn secondary" onclick="closeUserModal()">Cancel</button>
+      <button class="btn primary" onclick="saveUser()">Save</button>
     </div>
   </div>
 </div>
 
-<div id="userModal" class="modal">
+<!-- IMPORT PREVIEW -->
+<div id="importPreviewModal" class="modal">
   <div class="modal-content">
-    <h2 id="userModalTitle">Add User</h2>
+    <div class="modal-header">
+      <h2>Import Assets</h2>
+      <button class="icon-btn" type="button" onclick="closeImportPreview()" aria-label="Close">✕</button>
+    </div>
 
-    <input id="userUsername" placeholder="Username">
-    <input id="userPassword" type="password" placeholder="Password">
+    <label class="field">
+      <span>Folder Name</span>
+      <input id="importFolderName" placeholder="Folder Name">
+    </label>
 
-    <select id="userRole">
-      <option value="staff">Staff</option>
-      <option value="admin">Admin</option>
-    </select>
+    <label class="field">
+      <span>Department</span>
+      <select id="importDepartment">
+        <option value="IT">IT</option>
+        <option value="HR">HR</option>
+        <option value="Finance">Finance</option>
+        <option value="Operations">Operations</option>
+      </select>
+    </label>
+
+    <div id="importPreviewList" class="import-preview"></div>
 
     <div class="modal-actions">
-      <button onclick="saveUser()">Save</button>
-      <button onclick="closeUserModal()">Cancel</button>
+      <button class="btn secondary" onclick="closeImportPreview()">Cancel</button>
+      <button class="btn primary" onclick="confirmImportAssets()">Import</button>
     </div>
   </div>
 </div>
@@ -332,51 +532,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <!-- AutoTable plugin (IMPORTANT: must come AFTER jsPDF) -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<div id="importPreviewModal" class="modal">
-
-  <div class="modal-content">
-
-    <h2>Import Assets</h2>
-
-    <input
-      id="importFolderName"
-      placeholder="Folder Name"
-    >
-
-    <select id="importDepartment">
-
-      <option value="IT">IT</option>
-      <option value="HR">HR</option>
-      <option value="Finance">Finance</option>
-      <option value="Operations">Operations</option>
-
-    </select>
-
-    <div
-      id="importPreviewList"
-      style="
-        max-height:300px;
-        overflow:auto;
-        margin-top:10px;
-      "
-    ></div>
-
-    <div class="modal-actions">
-
-      <button onclick="confirmImportAssets()">
-        Import
-      </button>
-
-      <button onclick="closeImportPreview()">
-        Cancel
-      </button>
-
-    </div>
-
-  </div>
-
-</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <script type="module" src="app.js"></script>
 

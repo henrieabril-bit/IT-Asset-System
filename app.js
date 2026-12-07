@@ -150,6 +150,8 @@ window.openLoginModal = function () {
   document.getElementById("loginUser").value = "";
   document.getElementById("loginPass").value = "";
   document.getElementById("loginError").innerText = "";
+
+  document.getElementById("loginUser")?.focus();
 };
 
 window.closeLoginModal = function () {
@@ -315,7 +317,10 @@ function resetUI() {
   document.getElementById("roleLabel").innerText = "Not logged in";
   document.getElementById("avatar").innerText = "U";
 
-  document.getElementById("loginBtn").style.display = "block";
+  const topUser = document.getElementById("topUser");
+  if (topUser) topUser.innerText = "Guest";
+
+  document.getElementById("loginBtn").style.display = "flex";
 
   const adminLink = document.getElementById("adminLink");
   const usersLink = document.getElementById("usersLink");
@@ -332,9 +337,30 @@ function closeAllModals() {
   document.body.classList.remove("modal-open");
 
   if (!currentUser) {
-    document.getElementById("loginBtn").style.display = "block";
+    document.getElementById("loginBtn").style.display = "flex";
   }
 }
+
+/* ================= MOBILE SIDEBAR ================= */
+window.toggleSidebar = function (force) {
+  const sidebar = document.getElementById("sidebar");
+  const overlay = document.getElementById("sidebarOverlay");
+  const toggle = document.getElementById("menuToggle");
+
+  if (!sidebar) return;
+
+  const open = typeof force === "boolean"
+    ? force
+    : !sidebar.classList.contains("open");
+
+  sidebar.classList.toggle("open", open);
+  overlay?.classList.toggle("show", open);
+  toggle?.setAttribute("aria-expanded", String(open));
+};
+
+document.getElementById("menuToggle")?.addEventListener("click", () => {
+  toggleSidebar();
+});
 
 window.loadLogs = async function () {
 
@@ -405,10 +431,21 @@ window.showSection = function (id) {
     ?.classList.add("active");
 
   // 🔥 UI: page title (SAFE, optional)
+  const titles = {
+    dashboard: "Dashboard",
+    assets: "Assets",
+    add: "Add Asset",
+    reports: "Reports",
+    admin: "Activity Log",
+    users: "Manage Users"
+  };
+
   const title = document.getElementById("pageTitle");
   if (title) {
-    title.innerText = id.charAt(0).toUpperCase() + id.slice(1);
+    title.innerText = titles[id] || id;
   }
+
+  toggleSidebar(false);
 
   // 🔐 ACCESS CONTROL (KEEP ORIGINAL LOGIC)
   if (id === "admin" || id === "users") {
@@ -519,7 +556,7 @@ function requireRole(allowedRoles = []) {
   const role = (user.role || "").toLowerCase().trim();
 
   if (!allowedRoles.includes(role)) {
-    alert("Access denied: insufficient permissions");
+    showToast("Access denied: insufficient permissions", "error");
     showSection("dashboard");
     return false;
   }
@@ -537,7 +574,7 @@ function protectInitialRoute() {
   if (!user) return;
 
   if ((currentSection === "admin" || currentSection === "users") && role !== "admin") {
-    alert("Access denied");
+    showToast("Access denied", "error");
     showSection("dashboard");
   }
 }
@@ -567,9 +604,12 @@ function applyUserToUI(user) {
   document.getElementById("avatar").innerText =
     user.username.charAt(0).toUpperCase();
 
+  const topUser = document.getElementById("topUser");
+  if (topUser) topUser.innerText = user.username;
+
   document.getElementById("loginBtn").style.display = "none";
 
-  updateAdminSidebar(user.role);   // 🔥 THIS FIXES YOUR ISSUE
+  updateAdminSidebar(user.role);
   updateAddButtonUI();
 }
 
@@ -630,7 +670,91 @@ function renderAll() {
   renderAssets(allAssets);
   renderRecent(allAssets);
   populateCategoryFilter();
+  renderDataHealth();
 }
+
+/* ================= DATA HEALTH ================= */
+function getDuplicateSerialGroups() {
+  const map = new Map();
+
+  allAssets.forEach(asset => {
+    const sn = String(asset.serialNumber || "").trim().toLowerCase();
+
+    if (!sn || sn === "n/a" || sn === "missing") return;
+
+    if (!map.has(sn)) map.set(sn, []);
+    map.get(sn).push(asset);
+  });
+
+  return Array.from(map.entries())
+    .filter(([, items]) => items.length > 1)
+    .sort((a, b) => b[1].length - a[1].length);
+}
+
+function renderDataHealth() {
+  const badge = document.getElementById("healthBadge");
+  const text = document.getElementById("healthText");
+
+  if (!badge || !text) return;
+
+  const duplicates = getDuplicateSerialGroups();
+
+  if (duplicates.length === 0) {
+    badge.innerText = "OK";
+    badge.className = "health-badge ok";
+    text.innerText = "No duplicate serial numbers detected.";
+    return;
+  }
+
+  const extra = duplicates.reduce((sum, [, items]) => sum + (items.length - 1), 0);
+
+  badge.innerText = `${duplicates.length} issue${duplicates.length > 1 ? "s" : ""}`;
+  badge.className = "health-badge warn";
+  text.innerText = `${duplicates.length} duplicated serial number${duplicates.length > 1 ? "s" : ""} (${extra} extra record${extra > 1 ? "s" : ""}). Review them to keep your inventory accurate.`;
+}
+
+window.showDuplicateSerials = function () {
+  const duplicates = getDuplicateSerialGroups();
+
+  const modal = document.getElementById("breakdownModal");
+  const title = document.getElementById("breakdownTitle");
+  const content = document.getElementById("breakdownContent");
+
+  if (!modal || !title || !content) return;
+
+  title.innerText = "Duplicate Serial Numbers";
+
+  if (duplicates.length === 0) {
+    content.innerHTML = `<p class="text-muted">No duplicate serial numbers found.</p>`;
+  } else {
+    content.innerHTML = `
+      <div class="table-scroll">
+        <table>
+          <tr>
+            <th scope="col">Serial</th>
+            <th scope="col">Count</th>
+            <th scope="col">Assets</th>
+          </tr>
+
+          ${duplicates.map(([sn, items]) => `
+            <tr>
+              <td>${escapeHtml(sn)}</td>
+              <td>${items.length}</td>
+              <td>
+                ${items.map(a =>
+                  escapeHtml(a.assetName || "Unnamed") +
+                  (a.department ? ` (${escapeHtml(a.department)})` : "")
+                ).join("<br>")}
+              </td>
+            </tr>
+          `).join("")}
+        </table>
+      </div>
+    `;
+  }
+
+  modal.style.display = "flex";
+};
 
 /* ================= Dashboard ================= */
 function updateDashboard(data){
@@ -839,7 +963,7 @@ window.addAsset = async function () {
 /* ================= EDIT ================= */
 window.openEdit = function (id) {
   if (!canEdit()) {
-    alert("You do not have permission to edit assets.");
+    showToast("You do not have permission to edit assets", "error");
     return;
   }
 
@@ -963,8 +1087,8 @@ window.loadUsers = async function () {
             <td>${escapeHtml(u.username)}</td>
             <td>${escapeHtml(u.role)}</td>
             <td>
-              <button onclick="editUser('${u.id}')">Edit</button>
-              <button onclick="deleteUser('${u.id}')">Delete</button>
+              <button class="btn small secondary" onclick="editUser('${u.id}')">Edit</button>
+              <button class="btn small danger" onclick="deleteUser('${u.id}')">Delete</button>
             </td>
           </tr>
         `).join("")}
@@ -1032,7 +1156,7 @@ window.closeUserModal = function () {
 /* ================= DELETE ================= */
 window.deleteAsset = function (id) {
   if (!canEdit()) {
-    alert("You do not have permission to delete assets.");
+    showToast("You do not have permission to delete assets", "error");
     return;
   }
 
@@ -1776,6 +1900,16 @@ function renderAssets(data) {
 
   if (total) total.innerText = data.length;
 
+  if (data.length === 0) {
+    list.innerHTML = `
+      <div class="empty-state">
+        <span class="empty-icon">📦</span>
+        No assets found. Add your first asset or import an Excel file.
+      </div>
+    `;
+    return;
+  }
+
   const grouped = {};
 
   data.forEach(a => {
@@ -1826,8 +1960,8 @@ function renderAssets(data) {
 
             <td>
               ${canEditDelete ? `
-                <button onclick="openEdit('${a.id}')">Edit</button>
-                <button onclick="deleteAsset('${a.id}')">Delete</button>
+                <button class="btn small secondary" onclick="openEdit('${a.id}')">Edit</button>
+                <button class="btn small danger" onclick="deleteAsset('${a.id}')">Delete</button>
               ` : `
                 <span class="view-only">View only</span>
               `}
@@ -1868,7 +2002,7 @@ window.showFolderMenu = function (event, cat) {
   window.selectedFolder = cat;
 
   const menu = document.getElementById("folderMenu");
-  menu.style.top = event.pageY + "px";
-  menu.style.left = event.pageX + "px";
+  menu.style.top = event.clientY + "px";
+  menu.style.left = event.clientX + "px";
   menu.style.display = "block";
 };

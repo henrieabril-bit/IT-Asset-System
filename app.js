@@ -6,28 +6,84 @@ import {
   deleteDoc,
   updateDoc,
   doc,
-  setDoc
+  setDoc,
+  query,
+  where,
+  onSnapshot,
+  writeBatch,
+  serverTimestamp,
+  deleteField
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
-
-import {
-  writeBatch
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
-
-// data/assetsRepository.js
-export async function getAssets() {}
-export async function createAsset(data) {}
-export async function updateAsset(id, data) {}
-export async function deleteAsset(id) {}
 
 const assetsRef = collection(db, "assets");
+const usersRef = collection(db, "users");
 
 let allAssets = [];
+let allUsers = [];
 let pendingImportRows = [];
 let analyticsChart = null;
 let currentEditId = null;
 let deleteTargetId = null;
 let currentUser = null;
 let editingUserId = null;
+
+/* ================= HELPERS ================= */
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function toMillis(value) {
+  if (!value) return 0;
+  if (typeof value === "number") return value;
+  if (typeof value.toMillis === "function") return value.toMillis();
+  const parsed = new Date(value).getTime();
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+function formatDate(value) {
+  const ms = toMillis(value);
+  return ms ? new Date(ms).toLocaleString() : "-";
+}
+
+function bytesToHex(bytes) {
+  return Array.from(bytes).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function hexToBytes(hex) {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
+  }
+  return bytes;
+}
+
+async function hashPassword(password, saltHex) {
+  const salt = saltHex
+    ? hexToBytes(saltHex)
+    : crypto.getRandomValues(new Uint8Array(16));
+
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt, iterations: 210000, hash: "SHA-256" },
+    keyMaterial,
+    256
+  );
+
+  return { hash: bytesToHex(new Uint8Array(bits)), salt: bytesToHex(salt) };
+}
+
 
 document.addEventListener("DOMContentLoaded", () => {
   const passInput = document.getElementById("loginPass");
@@ -86,10 +142,6 @@ window.openAddUser = function () {
   document.getElementById("userModal").style.display = "flex";
 };
 
-window.closeUserModal = function () {
-  document.getElementById("userModal").style.display = "none";
-};
-
 window.openLoginModal = function () {
   document.getElementById("loginModal").style.display = "flex";
   document.body.classList.add("modal-open");
@@ -117,123 +169,130 @@ document.addEventListener("click", () => {
   menu.style.display = "none";
 });
 
-window.showFolderMenu = function (event, cat) {
-  event.preventDefault();
-
-  window.selectedFolder = cat;
-
-  menu.style.top = event.pageY + "px";
-  menu.style.left = event.pageX + "px";
-  menu.style.display = "block";
-};
-
-window.renameFolder = async function (oldCategory) {
-  const newCategory = prompt("Rename folder:", oldCategory);
-  if (!newCategory || newCategory.trim() === "") return;
-
-  const trimmed = newCategory.trim();
-
-  if (trimmed === oldCategory) return;
-
-  const batch = writeBatch(db);
-
-  allAssets
-    .filter(a => a.category === oldCategory)
-    .forEach(asset => {
-      const ref = doc(db, "assets", asset.id);
-      batch.update(ref, { category: trimmed });
-    });
-
-  await batch.commit();
-
-  showToast("Folder renamed (batch)", "success");
-  await loadAssets();
-};
-
-window.deleteFolder = async function (category) {
-  if (!confirm(`Delete folder "${category}" and all assets?`)) return;
-
-  const batch = writeBatch(db);
-
-  allAssets
-    .filter(a => a.category === category)
-    .forEach(asset => {
-      const ref = doc(db, "assets", asset.id);
-      batch.delete(ref);
-    });
-
-  await batch.commit();
-
-  showToast("Folder deleted (batch)", "success");
-  await loadAssets();
-};
-
 /* ================= LOGIN ================= */
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOCKOUT_MS = 60000;
+
+function loginLockKey(username) {
+  return `loginAttempts:${username.toLowerCase()}`;
+}
+
+function getLoginLockSeconds(username) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(loginLockKey(username)) || "null");
+
+    if (raw?.lockedUntil && raw.lockedUntil > Date.now()) {
+      return Math.ceil((raw.lockedUntil - Date.now()) / 1000);
+    }
+
+    return 0;
+  } catch (e) {
+    return 0;
+  }
+}
+
+function recordLoginFailure(username) {
+  const key = loginLockKey(username);
+  let raw = { count: 0, lockedUntil: 0 };
+
+  try {
+    raw = JSON.parse(localStorage.getItem(key) || "null") || raw;
+  } catch (e) {}
+
+  raw.count += 1;
+
+  if (raw.count >= MAX_LOGIN_ATTEMPTS) {
+    raw.lockedUntil = Date.now() + LOCKOUT_MS;
+    raw.count = 0;
+  }
+
+  localStorage.setItem(key, JSON.stringify(raw));
+}
+
+function clearLoginFailures(username) {
+  localStorage.removeItem(loginLockKey(username));
+}
+
 window.login = async function () {
-  document.getElementById("loginBtn").style.display = "none";
-
-  const u = document.getElementById("loginUser").value;
+  const u = document.getElementById("loginUser").value.trim();
   const p = document.getElementById("loginPass").value;
+  const errorEl = document.getElementById("loginError");
+  const loginBtn = document.getElementById("loginBtn");
 
-  const snapshot = await getDocs(collection(db, "users"));
-  const users = snapshot.docs.map(d => d.data());
+  errorEl.innerText = "";
 
-  const user = users.find(x =>
-    x.username === u && x.password === p
-  );
-
-  if (!user) {
-    document.getElementById("loginError").innerText =
-      "Invalid credentials";
+  if (!u || !p) {
+    errorEl.innerText = "Enter username and password";
     return;
   }
 
-  currentUser = {
-  ...user,
-  role: (user.role || "").toLowerCase().trim()
-};
+  const lockSeconds = getLoginLockSeconds(u);
 
-localStorage.setItem("user", JSON.stringify(currentUser));
+  if (lockSeconds) {
+    errorEl.innerText = `Too many attempts. Try again in ${lockSeconds}s`;
+    return;
+  }
 
-  await logActivity("LOGIN", "User logged in");
+  try {
+    const snapshot = await getDocs(query(usersRef, where("username", "==", u)));
 
-  // CLOSE MODAL
-  closeLoginModal();
+    if (snapshot.empty) {
+      recordLoginFailure(u);
+      errorEl.innerText = "Invalid credentials";
+      return;
+    }
 
-  // role control
-  //applyRoleUI();
-  // enable app
-  showSection("dashboard");
-  await loadAssets();
-  updateDashboard(allAssets);
-  updateCharts(allAssets, "status");
-  renderAssets(allAssets);
-  renderRecent(allAssets);
-  populateCategoryFilter();
-  applyUserToUI(currentUser);
-  
-    /*window.addEventListener("load", async () => {
-        if (currentUser) {
-          await loadAssets();
-          updateDashboard(allAssets);
-        }
-      });*/
-  
+    const userDoc = snapshot.docs[0];
+    const user = { id: userDoc.id, ...userDoc.data() };
 
-    console.log("ROLE CHECK:", currentUser.role);
-    console.log("CAN MANAGE:", canManageAssets());
-  
+    let valid = false;
 
- 
+    if (user.passwordHash && user.passwordSalt) {
+      const { hash } = await hashPassword(p, user.passwordSalt);
+      valid = hash === user.passwordHash;
+    } else if (user.password) {
+      valid = user.password === p;
 
-  document.getElementById("usernameLabel").innerText = user.username;
-  document.getElementById("roleLabel").innerText = user.role;
+      // Upgrade legacy plaintext password on first successful login
+      if (valid) {
+        const { hash, salt } = await hashPassword(p);
 
-  document.getElementById("avatar").innerText =
-  user.username.charAt(0).toUpperCase();
+        await updateDoc(doc(db, "users", user.id), {
+          passwordHash: hash,
+          passwordSalt: salt,
+          password: deleteField()
+        });
+      }
+    }
 
-  updateAddButtonUI();
-  //updateSidebarUI();
+    if (!valid) {
+      recordLoginFailure(u);
+      errorEl.innerText = "Invalid credentials";
+      return;
+    }
+
+    clearLoginFailures(u);
+
+    currentUser = {
+      id: user.id,
+      username: user.username,
+      role: (user.role || "").toLowerCase().trim()
+    };
+
+    localStorage.setItem("user", JSON.stringify(currentUser));
+
+    await logActivity("LOGIN", "User logged in");
+
+    loginBtn.style.display = "none";
+
+    closeLoginModal();
+    showSection("dashboard");
+    await loadAssets();
+    applyUserToUI(currentUser);
+  } catch (err) {
+    console.error("LOGIN ERROR:", err);
+    errorEl.innerText = "Login failed. Please try again.";
+  }
 };
 
 /* ================= LOGOUT ================= */
@@ -265,16 +324,16 @@ function resetUI() {
   if (usersLink) usersLink.style.display = "none";
 }
 
-function updateUI() {
+function closeAllModals() {
+  document.querySelectorAll(".modal").forEach((modal) => {
+    modal.style.display = "none";
+  });
 
-  const isAdmin =
-    currentUser?.role === "admin";
+  document.body.classList.remove("modal-open");
 
-  document.getElementById("adminLink").style.display =
-    isAdmin ? "block" : "none";
-
-  document.getElementById("usersLink").style.display =
-    isAdmin ? "block" : "none";
+  if (!currentUser) {
+    document.getElementById("loginBtn").style.display = "block";
+  }
 }
 
 window.loadLogs = async function () {
@@ -283,7 +342,7 @@ window.loadLogs = async function () {
 
   const logs = snap.docs
   .map(d => d.data())
-  .sort((a, b) => b.time - a.time)
+  .sort((a, b) => toMillis(b.time) - toMillis(a.time))
   .slice(0, 10); // ONLY LAST 10
 
   const container = document.getElementById("activityLog");
@@ -291,22 +350,22 @@ window.loadLogs = async function () {
   if (!container) return;
 
   container.innerHTML = logs.map(log => `
-  <div class="log-card ${log.type?.toLowerCase()}">
+  <div class="log-card ${escapeHtml((log.type || "").toLowerCase().replace(/\s+/g, "-"))}">
 
     <div class="log-top">
-      ${log.user} • ${log.role}
+      ${escapeHtml(log.user)} • ${escapeHtml(log.role)}
     </div>
 
     <div class="log-type">
-      ${log.type}
+      ${escapeHtml(log.type)}
     </div>
 
     <div class="log-action">
-      ${log.action}
+      ${escapeHtml(log.action)}
     </div>
 
     <div class="log-time">
-      ${new Date(log.time).toLocaleString()}
+      ${formatDate(log.time)}
     </div>
 
   </div>
@@ -318,25 +377,6 @@ function setGuestMode() {
   currentUser = null;
 }
 
-
-window.openEdit = function (id) {
-  if (!canManageAssets()) {
-    alert("You do not have permission to edit assets.");
-    return;
-  }
-
-  const asset = allAssets.find(a => a.id === id);
-  if (!asset) return;
-
-  currentEditId = id;
-
-  document.getElementById("editName").value = asset.assetName || "";
-  document.getElementById("editSN").value = asset.serialNumber || "";
-  document.getElementById("editBrandModel").value = asset.brandModel || "";
-  document.getElementById("editStatus").value = asset.status || "Active";
-
-  document.getElementById("editModal").style.display = "flex";
-};
 
 async function logActivity(type, action, details = "") {
 
@@ -351,16 +391,6 @@ async function logActivity(type, action, details = "") {
     time: Date.now()
   });
 }
-
-window.deleteAsset = function (id) {
-  if (!canManageAssets()) {
-    alert("You do not have permission to delete assets.");
-    return;
-  }
-
-  deleteTargetId = id;
-  document.getElementById("confirmModal").style.display = "flex";
-};
 
 window.showSection = function (id) {
 
@@ -421,6 +451,11 @@ function initAuth() {
   const user = JSON.parse(savedUser);
   user.role = (user.role || "").toLowerCase().trim();
 
+  // Never keep credentials in the stored session
+  delete user.password;
+  delete user.passwordHash;
+  delete user.passwordSalt;
+
   currentUser = user;
 
   applyUserToUI(user);
@@ -443,12 +478,19 @@ window.addEventListener("DOMContentLoaded", async () => {
   });
 
   document.getElementById("searchInput")?.addEventListener("input", filterAssets);
+  document.getElementById("globalSearch")?.addEventListener("input", filterAssets);
 
-  await loadAssets();
-  populateCategoryFilter();
-  updateDashboard(allAssets);
-  updateCharts(allAssets, "status");
-  renderAssets(allAssets);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeAllModals();
+  });
+
+  document.querySelectorAll(".modal").forEach((modal) => {
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) closeAllModals();
+    });
+  });
+
+  startAssetListener();
   protectInitialRoute();
 });
 
@@ -549,28 +591,37 @@ function updateAdminSidebar(role) {
 }
 
 async function loadAssets() {
-
-  console.log("===== LOAD ASSETS START =====");
-
   try {
-
     const snapshot = await getDocs(assetsRef);
-
-    console.log("SNAPSHOT SIZE:", snapshot.size);
 
     allAssets = snapshot.docs.map(d => ({
       id: d.id,
       ...d.data()
     }));
-
-    console.log("ALL ASSETS:", allAssets);
-
-  } catch(err) {
-
+  } catch (err) {
     console.error("FIRESTORE ERROR:", err);
-
+    showToast("Failed to load assets", "error");
   }
 
+  renderAll();
+}
+
+/* Real-time updates: the UI refreshes whenever Firestore changes */
+function startAssetListener() {
+  onSnapshot(assetsRef, (snapshot) => {
+    allAssets = snapshot.docs.map(d => ({
+      id: d.id,
+      ...d.data()
+    }));
+
+    renderAll();
+  }, (err) => {
+    console.error("ASSET LISTENER ERROR:", err);
+    loadAssets();
+  });
+}
+
+function renderAll() {
   updateDashboard(allAssets);
   updateCharts(
     allAssets,
@@ -630,7 +681,7 @@ window.showBreakdown = function(type) {
 
       ${Object.keys(grouped).map(cat => `
         <tr>
-          <td>${cat}</td>
+          <td>${escapeHtml(cat)}</td>
           <td>${grouped[cat].length}</td>
         </tr>
       `).join("")}
@@ -654,8 +705,8 @@ function renderRecent(data){
 
   const recent = data
     .filter(a => a.createdAt)
-    .sort((a,b) => b.createdAt - a.createdAt)
-    .slice(0,5);
+    .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt))
+    .slice(0, 5);
 
   if(recent.length === 0){
     container.innerHTML = "No recently added assets.";
@@ -674,11 +725,11 @@ function renderRecent(data){
 
       ${recent.map(a => `
         <tr>
-          <td>${a.assetName}</td>
-          <td>${a.serialNumber}</td>
-          <td>${a.brandModel}</td>
-          <td>${a.department}</td>
-          <td>${new Date(a.createdAt).toLocaleString()}</td>
+          <td>${escapeHtml(a.assetName)}</td>
+          <td>${escapeHtml(a.serialNumber)}</td>
+          <td>${escapeHtml(a.brandModel)}</td>
+          <td>${escapeHtml(a.department)}</td>
+          <td>${formatDate(a.createdAt)}</td>
         </tr>
       `).join("")}
     </table>
@@ -698,36 +749,6 @@ function filterAssets(e) {
 }
 
 /* ================= SUGGESTION ================= */
-function showSuggestions(names, brands) {
-
-  const container = document.getElementById("suggestBox");
-
-  const html = `
-    <div class="suggest-box">
-      <h4>Previous Assets</h4>
-
-      <b>Names:</b>
-      <ul>
-        ${names.map(n => `<li onclick="fillName('${n}')">${n}</li>`).join("")}
-      </ul>
-
-      <b>Brands:</b>
-      <ul>
-        ${brands.map(b => `<li onclick="fillBrand('${b}')">${b}</li>`).join("")}
-      </ul>
-    </div>
-  `;
-
-  if (!container) {
-    const box = document.createElement("div");
-    box.id = "suggestBox";
-    box.innerHTML = html;
-    document.querySelector("#add .card").appendChild(box);
-  } else {
-    container.innerHTML = html;
-  }
-}
-
 function showToast(message, type = "success") {
   const toast = document.getElementById("toast");
   if (!toast) return;
@@ -793,16 +814,15 @@ window.addAsset = async function () {
       department: dept || "N/A",
       category: cat,
       status: stat || "Active",
-      
-      createdAt: Date.now() // ✅ MUST BE NUMBER (safer than ISO for sorting)
 
-      
+      createdAt: serverTimestamp()
     });
+
     await logActivity(
-  "ADD",
-  "Added asset",
-  `${name} (SN: ${sn})`
-);
+      "ADD",
+      "Added asset",
+      `${name} (SN: ${sn})`
+    );
 
     // clear inputs
     document.getElementById("assetName").value = "";
@@ -810,20 +830,10 @@ window.addAsset = async function () {
     document.getElementById("brandModel").value = "";
 
     showToast("Asset added successfully", "success");
-
-    await loadAssets();
-  updateDashboard(allAssets);
-  updateCharts(allAssets, "status");
-  renderAssets(allAssets);
-  renderRecent(allAssets);
-  populateCategoryFilter();
-
   } catch (err) {
     console.error(err);
     showToast("Error adding asset", "error");
   }
-
-  //updateSidebarUI();
 };
 
 /* ================= EDIT ================= */
@@ -849,113 +859,165 @@ window.openEdit = function (id) {
 window.saveEdit = async function () {
   if (!currentEditId) return;
 
-  await updateDoc(doc(db, "assets", currentEditId), {
-    assetName: document.getElementById("editName").value,
-    serialNumber: document.getElementById("editSN").value,
-    brandModel: document.getElementById("editBrandModel").value,
-    status: document.getElementById("editStatus").value
-  });
+  try {
+    await updateDoc(doc(db, "assets", currentEditId), {
+      assetName: document.getElementById("editName").value,
+      serialNumber: document.getElementById("editSN").value,
+      brandModel: document.getElementById("editBrandModel").value,
+      status: document.getElementById("editStatus").value
+    });
 
-  await logActivity(
-  "EDIT",
-  "Updated asset",
-  document.getElementById("editName").value
-);
+    await logActivity(
+      "EDIT",
+      "Updated asset",
+      document.getElementById("editName").value
+    );
 
-  closeModal();
-  await loadAssets();
-  updateDashboard(allAssets);
-  updateCharts(allAssets, "status");
-  renderAssets(allAssets);
-  renderRecent(allAssets);
-  populateCategoryFilter();
+    closeModal();
+    showToast("Asset updated", "success");
+  } catch (err) {
+    console.error(err);
+    showToast("Failed to update asset", "error");
+  }
 };
 
 
 /* ================= MANAGE USERS ================= */
 window.saveUser = async function () {
-  const username = document.getElementById("userUsername").value;
+  const username = document.getElementById("userUsername").value.trim();
   const password = document.getElementById("userPassword").value;
   const role = document.getElementById("userRole").value;
 
-  if (!username || !password) return;
-
-  const usersRef = collection(db, "users");
-
-  if (editingUserId) {
-    await setDoc(doc(db, "users", editingUserId), {
-      username,
-      password,
-      role
-    });
-
-    await logActivity("EDIT USER", "Updated user", username);
-
-  } else {
-    await addDoc(usersRef, {
-      username,
-      password,
-      role
-    });
-
-    await logActivity("ADD USER", "Added user", username);
+  if (!username) {
+    showToast("Username is required", "warning");
+    return;
   }
 
-  closeUserModal();
-  loadUsers();
+  if (!editingUserId && !password) {
+    showToast("Password is required for new users", "warning");
+    return;
+  }
+
+  try {
+    const duplicate = allUsers.some(u =>
+      u.username.toLowerCase() === username.toLowerCase() &&
+      u.id !== editingUserId
+    );
+
+    if (duplicate) {
+      showToast("Username already exists", "error");
+      return;
+    }
+
+    const data = { username, role };
+
+    if (password) {
+      const { hash, salt } = await hashPassword(password);
+
+      data.passwordHash = hash;
+      data.passwordSalt = salt;
+
+      if (editingUserId) {
+        data.password = deleteField();
+      }
+    }
+
+    if (editingUserId) {
+      await setDoc(doc(db, "users", editingUserId), data, { merge: true });
+      await logActivity("EDIT USER", "Updated user", username);
+    } else {
+      await addDoc(usersRef, data);
+      await logActivity("ADD USER", "Added user", username);
+    }
+
+    closeUserModal();
+    await loadUsers();
+  } catch (err) {
+    console.error(err);
+    showToast("Failed to save user", "error");
+  }
 };
 
 window.loadUsers = async function () {
-  const snap = await getDocs(collection(db, "users"));
+  try {
+    const snap = await getDocs(usersRef);
 
-  const users = snap.docs.map(d => ({
-    id: d.id,
-    ...d.data()
-  }));
+    allUsers = snap.docs.map(d => ({
+      id: d.id,
+      ...d.data()
+    }));
 
-  const container = document.getElementById("userList");
+    const container = document.getElementById("userList");
+    if (!container) return;
 
-  container.innerHTML = `
-    <table class="asset-table">
-      <tr>
-        <th>Username</th>
-        <th>Role</th>
-        <th>Action</th>
-      </tr>
-
-      ${users.map(u => `
+    container.innerHTML = `
+      <table class="asset-table">
         <tr>
-          <td>${u.username}</td>
-          <td>${u.role}</td>
-          <td>
-            <button onclick="editUser('${u.id}', '${u.username}', '${u.role}')">Edit</button>
-            <button onclick="deleteUser('${u.id}', '${u.username}')">Delete</button>
-          </td>
+          <th scope="col">Username</th>
+          <th scope="col">Role</th>
+          <th scope="col">Action</th>
         </tr>
-      `).join("")}
-    </table>
-  `;
+
+        ${allUsers.map(u => `
+          <tr>
+            <td>${escapeHtml(u.username)}</td>
+            <td>${escapeHtml(u.role)}</td>
+            <td>
+              <button onclick="editUser('${u.id}')">Edit</button>
+              <button onclick="deleteUser('${u.id}')">Delete</button>
+            </td>
+          </tr>
+        `).join("")}
+      </table>
+    `;
+  } catch (err) {
+    console.error(err);
+    showToast("Failed to load users", "error");
+  }
 };
 
-window.editUser = function (id, username, role) {
+window.editUser = function (id) {
+  const user = allUsers.find(u => u.id === id);
+  if (!user) return;
+
   editingUserId = id;
 
-  document.getElementById("userUsername").value = username;
+  document.getElementById("userUsername").value = user.username || "";
   document.getElementById("userPassword").value = "";
-  document.getElementById("userRole").value = role;
+  document.getElementById("userRole").value = user.role || "staff";
 
   document.getElementById("userModalTitle").innerText = "Edit User";
   document.getElementById("userModal").style.display = "flex";
 };
 
-window.deleteUser = async function (id, username) {
-  if (!confirm("Delete user?")) return;
+window.deleteUser = async function (id) {
+  const user = allUsers.find(u => u.id === id);
+  if (!user) return;
 
-  await deleteDoc(doc(db, "users", id));
+  if (currentUser && user.id === currentUser.id) {
+    showToast("You cannot delete your own account", "error");
+    return;
+  }
 
-  await logActivity("DELETE USER", "Deleted user", username);
+  const adminCount = allUsers.filter(
+    u => (u.role || "").toLowerCase() === "admin"
+  ).length;
 
-  loadUsers();
+  if ((user.role || "").toLowerCase() === "admin" && adminCount <= 1) {
+    showToast("Cannot delete the last admin", "error");
+    return;
+  }
+
+  if (!confirm(`Delete user "${user.username}"?`)) return;
+
+  try {
+    await deleteDoc(doc(db, "users", id));
+    await logActivity("DELETE USER", "Deleted user", user.username);
+    await loadUsers();
+  } catch (err) {
+    console.error(err);
+    showToast("Failed to delete user", "error");
+  }
 };
 
 window.closeModal = function () {
@@ -981,21 +1043,23 @@ window.deleteAsset = function (id) {
 document.getElementById("confirmYes")?.addEventListener("click", async () => {
   if (!deleteTargetId) return;
 
-  await deleteDoc(doc(db, "assets", deleteTargetId));
+  try {
+    await deleteDoc(doc(db, "assets", deleteTargetId));
 
-  await logActivity(
-  "DELETE",
-  "Deleted asset",
-  `ID: ${deleteTargetId}`
-);
+    await logActivity(
+      "DELETE",
+      "Deleted asset",
+      `ID: ${deleteTargetId}`
+    );
 
-  document.getElementById("confirmModal").style.display = "none";
-  await loadAssets();
-  updateDashboard(allAssets);
-  updateCharts(allAssets, "status");
-  renderAssets(allAssets);
-  renderRecent(allAssets);
-  populateCategoryFilter();
+    showToast("Asset deleted", "success");
+  } catch (err) {
+    console.error(err);
+    showToast("Failed to delete asset", "error");
+  } finally {
+    deleteTargetId = null;
+    document.getElementById("confirmModal").style.display = "none";
+  }
 });
 
 window.closeConfirm = function () {
@@ -1003,11 +1067,19 @@ window.closeConfirm = function () {
 };
 
 /* ================= TOGGLE ================= */
-window.toggleCategory = function (cat) {
-  const el = document.getElementById("cat-" + cat);
-  if (!el) return;
+window.toggleCategory = function (headerOrCat) {
+  if (typeof headerOrCat === "string") {
+    const header = Array.from(document.querySelectorAll(".category-header"))
+      .find(h => h.dataset.category === headerOrCat);
 
-  el.classList.toggle("open");
+    if (header) toggleCategory(header);
+    return;
+  }
+
+  const body = headerOrCat.nextElementSibling;
+  if (!body || !body.classList.contains("category-body")) return;
+
+  body.classList.toggle("open");
 };
 
 /* ================= CHART ================= */
@@ -1093,7 +1165,7 @@ function loadReports() {
 
         ${Object.entries(deptMap).map(([dept, count]) => `
           <tr>
-            <td>${dept}</td>
+            <td>${escapeHtml(dept)}</td>
             <td>${count}</td>
           </tr>
         `).join("")}
@@ -1387,7 +1459,7 @@ function showImportPreview(rows) {
     .slice(0, 20)
     .map(r => `
       <div class="preview-row">
-        ${JSON.stringify(r)}
+        ${escapeHtml(JSON.stringify(r))}
       </div>
     `)
     .join("");
@@ -1396,7 +1468,6 @@ function showImportPreview(rows) {
 }
 
 window.confirmImportAssets = async function () {
-
   const folderName =
     document.getElementById("importFolderName").value.trim();
 
@@ -1408,61 +1479,81 @@ window.confirmImportAssets = async function () {
     return;
   }
 
+  const existingSerials = new Set(
+    allAssets.map(a => (a.serialNumber || "").toLowerCase())
+  );
+
   let added = 0;
+  let skipped = 0;
+  let batch = writeBatch(db);
+  let inBatch = 0;
+  const batches = [];
 
-  for (const row of pendingImportRows) {
-
+  pendingImportRows.forEach((row) => {
     const assetName =
-  findValue(row, ["Asset Name", "AssetName", "Name"]);
+      findValue(row, ["Asset Name", "AssetName", "Name"]);
 
-const serialNumber =
-  findValue(row, ["Serial number", "Serial Number", "SN"]);
+    const serialNumber =
+      findValue(row, ["Serial number", "Serial Number", "SN"]);
 
-const brandModel =
-  findValue(row, ["Brand", "Brand/Model", "Brand Model"]);
+    const brandModel =
+      findValue(row, ["Brand", "Brand/Model", "Brand Model"]);
 
-    if (!assetName || !serialNumber)
-      continue;
+    if (
+      !assetName || assetName === "missing" ||
+      !serialNumber || serialNumber === "missing"
+    ) {
+      skipped++;
+      return;
+    }
 
-    const exists =
-      allAssets.some(a =>
-        (a.serialNumber || "").toLowerCase() ===
-        serialNumber.toLowerCase()
-      );
+    const key = String(serialNumber).toLowerCase();
 
-    if (exists)
-      continue;
+    if (existingSerials.has(key)) {
+      skipped++;
+      return;
+    }
 
-    await addDoc(collection(db, "assets"), {
+    existingSerials.add(key);
 
-      assetName,
-
-      serialNumber,
-
-      brandModel,
-
+    batch.set(doc(assetsRef), {
+      assetName: String(assetName),
+      serialNumber: String(serialNumber),
+      brandModel: brandModel === "missing" ? "N/A" : String(brandModel),
       department,
-
       category: folderName,
-
       status: "Active",
-
-      createdAt: Date.now()
-
+      createdAt: serverTimestamp()
     });
 
     added++;
+    inBatch++;
+
+    if (inBatch === 400) {
+      batches.push(batch);
+      batch = writeBatch(db);
+      inBatch = 0;
+    }
+  });
+
+  batches.push(batch);
+
+  try {
+    for (const b of batches) {
+      await b.commit();
+    }
+
+    document.getElementById("importPreviewModal").style.display = "none";
+    pendingImportRows = [];
+
+    showToast(
+      `${added} assets imported${skipped ? `, ${skipped} skipped` : ""}`,
+      "success"
+    );
+  } catch (err) {
+    console.error(err);
+    showToast("Import failed", "error");
   }
-
-  document.getElementById("importPreviewModal")
-    .style.display = "none";
-
-  showToast(
-    `${added} assets imported`,
-    "success"
-  );
-
-  await loadAssets();
 };
 
 window.closeImportPreview = function () {
@@ -1500,8 +1591,6 @@ function findValue(row, targetKeys) {
 window.exportPDF = function () {
 
   const data = getCleanExportData();
-
-  console.log("EXPORT DATA:", data);
 
   if (!Array.isArray(data)) {
     alert("Export failed: data is not valid");
@@ -1563,18 +1652,6 @@ window.exportExcel = function () {
   XLSX.writeFile(workbook, "IT_Asset_Report.xlsx");
 };
 
-window.exportExcel = function () {
-
-  const data = getFilteredAssets();
-
-  const worksheet = XLSX.utils.json_to_sheet(data);
-  const workbook = XLSX.utils.book_new();
-
-  XLSX.utils.book_append_sheet(workbook, worksheet, "Filtered Assets");
-
-  XLSX.writeFile(workbook, "Filtered_IT_Asset_Report.xlsx");
-};
-
 function setText(id, value) {
   const el = document.getElementById(id);
   if (el) el.innerText = value;
@@ -1626,8 +1703,6 @@ function getCleanExportData() {
     "Status": a.status || ""
   }));
 }
-console.log("ALL ASSETS RAW:", allAssets);
-console.log("CATEGORIES CHECK:", allAssets.map(a => a.category));
 
 window.renameFolder = async function (oldCategory) {
   if (!canManageAssets()) {
@@ -1646,15 +1721,15 @@ window.renameFolder = async function (oldCategory) {
   const updates = allAssets.filter(a => a.category === oldCategory);
 
   try {
-    for (const asset of updates) {
-      await updateDoc(doc(db, "assets", asset.id), {
-        category: trimmedNew
-      });
-    }
+    const batch = writeBatch(db);
+
+    updates.forEach(asset => {
+      batch.update(doc(db, "assets", asset.id), { category: trimmedNew });
+    });
+
+    await batch.commit();
 
     showToast("Folder renamed successfully", "success");
-    await loadAssets();
-
   } catch (err) {
     console.error(err);
     showToast("Failed to rename folder", "error");
@@ -1676,13 +1751,15 @@ window.deleteFolder = async function (category) {
   const items = allAssets.filter(a => a.category === category);
 
   try {
-    for (const asset of items) {
-      await deleteDoc(doc(db, "assets", asset.id));
-    }
+    const batch = writeBatch(db);
+
+    items.forEach(asset => {
+      batch.delete(doc(db, "assets", asset.id));
+    });
+
+    await batch.commit();
 
     showToast("Folder deleted successfully", "success");
-    await loadAssets();
-
   } catch (err) {
     console.error(err);
     showToast("Failed to delete folder", "error");
@@ -1697,77 +1774,91 @@ function renderAssets(data) {
 
   if (!list) return;
 
-  list.innerHTML = "";
-  total.innerText = data.length;
+  if (total) total.innerText = data.length;
 
   const grouped = {};
 
   data.forEach(a => {
-    if (!grouped[a.category]) grouped[a.category] = [];
-    grouped[a.category].push(a);
+    const cat = a.category || "Uncategorized";
+    if (!grouped[cat]) grouped[cat] = [];
+    grouped[cat].push(a);
   });
 
-  Object.keys(grouped).forEach(cat => {
-    list.innerHTML += `
-      <div class="category-header"
-     onclick="toggleCategory('${cat}')"
-     oncontextmenu="showFolderMenu(event, '${cat}')">
-
-  <div class="folder-left">
-    <span class="folder-icon">📁</span>
-    <span class="folder-name">${cat}</span>
-    <span class="folder-count">${grouped[cat].length}</span>
-  </div>
-
-  ${canManageAssets() ? `
-    <div class="folder-actions">
-      <button onclick="event.stopPropagation(); renameFolder('${cat}')">Rename</button>
-      <button onclick="event.stopPropagation(); deleteFolder('${cat}')">Delete</button>
-    </div>
-  ` : ""}
-</div>
-
-        <div class="category-body" id="cat-${cat}">
-          <table class="asset-table">
-            <tr>
-              <th>Name</th>
-              <th>SN</th>
-              <th>Brand</th>
-              <th>Department</th>
-              <th>Status</th>
-              <th>Action</th>
-            </tr>
-
-            ${grouped[cat].map(a => `
-              <tr>
-                <td>${a.assetName}</td>
-                <td>${a.serialNumber}</td>
-                <td>${a.brandModel}</td>
-                <td>${a.department}</td>
-
-                <td>
-                  <span class="status ${a.status?.toLowerCase()}">
-                    ${a.status}
-                  </span>
-                </td>
-
-                <td>
-                  ${canEditDelete ? `
-                    <button onclick="openEdit('${a.id}')">Edit</button>
-                    <button onclick="deleteAsset('${a.id}')">Delete</button>
-                  ` : `
-                    <span class="view-only">View only</span>
-                  `}
-                </td>
-              </tr>
-            `).join("")}
-          </table>
-        </div>
+  list.innerHTML = Object.keys(grouped).map((cat, idx) => `
+    <div class="category-header" data-category="${escapeHtml(cat)}">
+      <div class="folder-left">
+        <span class="folder-icon">📁</span>
+        <span class="folder-name">${escapeHtml(cat)}</span>
+        <span class="folder-count">${grouped[cat].length}</span>
       </div>
-    `;
+
+      ${canEditDelete ? `
+        <div class="folder-actions">
+          <button class="btn-rename-folder" data-category="${escapeHtml(cat)}">Rename</button>
+          <button class="btn-delete-folder" data-category="${escapeHtml(cat)}">Delete</button>
+        </div>
+      ` : ""}
+    </div>
+
+    <div class="category-body" id="cat-${idx}">
+      <table class="asset-table">
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">SN</th>
+          <th scope="col">Brand</th>
+          <th scope="col">Department</th>
+          <th scope="col">Status</th>
+          <th scope="col">Action</th>
+        </tr>
+
+        ${grouped[cat].map(a => `
+          <tr>
+            <td>${escapeHtml(a.assetName)}</td>
+            <td>${escapeHtml(a.serialNumber)}</td>
+            <td>${escapeHtml(a.brandModel)}</td>
+            <td>${escapeHtml(a.department)}</td>
+
+            <td>
+              <span class="status ${escapeHtml((a.status || "").toLowerCase())}">
+                ${escapeHtml(a.status)}
+              </span>
+            </td>
+
+            <td>
+              ${canEditDelete ? `
+                <button onclick="openEdit('${a.id}')">Edit</button>
+                <button onclick="deleteAsset('${a.id}')">Delete</button>
+              ` : `
+                <span class="view-only">View only</span>
+              `}
+            </td>
+          </tr>
+        `).join("")}
+      </table>
+    </div>
+  `).join("");
+
+  list.querySelectorAll(".category-header").forEach(header => {
+    header.addEventListener("click", () => toggleCategory(header));
+
+    header.addEventListener("contextmenu", (event) => {
+      showFolderMenu(event, header.dataset.category);
+    });
   });
 
+  list.querySelectorAll(".btn-rename-folder").forEach(btn => {
+    btn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      renameFolder(btn.dataset.category);
+    });
+  });
 
+  list.querySelectorAll(".btn-delete-folder").forEach(btn => {
+    btn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      deleteFolder(btn.dataset.category);
+    });
+  });
 }
 
 window.showFolderMenu = function (event, cat) {

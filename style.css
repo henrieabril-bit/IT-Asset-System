@@ -27,8 +27,18 @@
   margin: 0;
   padding: 0;
   box-sizing: border-box;
-  transition: all 0.2s ease;
   font-family: "Inter", system-ui, sans-serif;
+}
+
+button,
+input,
+select,
+.sidebar a,
+.card,
+.kpi-card,
+.category-header,
+.asset-table tr {
+  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
 }
 
 body {
@@ -376,6 +386,7 @@ input, select {
   color: var(--text);
   font-size: 14px;
   height: 38px;
+  max-width: 100%;
 }
 
 input:focus, select:focus {
@@ -422,7 +433,7 @@ select:hover {
   background: var(--panel-solid);
   padding: 20px;
   border-radius: var(--radius-lg);
-  width: 420px;
+  width: min(420px, 92vw);
   box-shadow: var(--shadow);
   backdrop-filter: blur(20px);
   animation: pop 0.2s ease;
@@ -503,7 +514,7 @@ select:hover {
 
 .category-body.open {
   max-height: 70vh;
-  overflow-y: auto;
+  overflow: auto;
 
   opacity: 1;
   transform: translateY(0);
@@ -545,4 +556,99 @@ select:hover {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
+}
+
+/* ================= ACTIVITY LOG ================= */
+.log-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  margin-bottom: 10px;
+}
+
+.log-top {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.log-type {
+  margin-top: 6px;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--primary);
+}
+
+.log-action {
+  margin-top: 4px;
+}
+
+.log-time {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.preview-row {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+  word-break: break-word;
+}
+
+.view-only {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* ================= MOBILE ================= */
+@media (max-width: 900px) {
+  .app-wrapper {
+    flex-direction: column;
+  }
+
+  .sidebar {
+    position: static;
+    width: 100%;
+    height: auto;
+    padding: 16px;
+  }
+
+  .main {
+    margin-left: 0;
+    width: 100%;
+    padding: 14px;
+  }
+
+  .topbar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .topbar-right {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .topbar-right input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .report-filters {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ================= REDUCED MOTION ================= */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

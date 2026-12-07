@@ -1,10 +1,11 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>IT Asset System</title>
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  
 </head>
 
 <body>
@@ -59,7 +60,7 @@
   </div>
 
   <div class="topbar-right">
-    <input id="globalSearch" placeholder="Search assets..." />
+    <input id="globalSearch" placeholder="Search assets..." aria-label="Search assets" />
     <div class="user-chip">
       <span id="topUser">Guest</span>
     </div>
@@ -169,7 +170,7 @@
         <h1>Assets</h1>
 
         <div class="card">
-          <input id="searchInput" placeholder="Search assets...">
+          <input id="searchInput" placeholder="Search assets..." aria-label="Search assets">
         </div>
 
         <div id="assetList"></div>
@@ -250,8 +251,8 @@
   <div class="modal-content">
     <h2>Login</h2>
 
-    <input id="loginUser" placeholder="Username">
-    <input id="loginPass" type="password" placeholder="Password">
+    <input id="loginUser" placeholder="Username" autocomplete="username" aria-label="Username">
+    <input id="loginPass" type="password" placeholder="Password" autocomplete="current-password" aria-label="Password">
 
     <div class="modal-actions">
       <button onclick="login()">Login</button>

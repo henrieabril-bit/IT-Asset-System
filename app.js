@@ -2,6 +2,7 @@ import { db } from "./firebase.js";
 import {
   collection,
   addDoc,
+  getDoc,
   getDocs,
   deleteDoc,
   updateDoc,
@@ -14,6 +15,15 @@ import {
   serverTimestamp,
   deleteField
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+import {
+  escapeHtml,
+  toMillis,
+  formatDate,
+  findValue,
+  isValidSerial,
+  groupDuplicateSerials
+} from "./utils.js";
 
 const assetsRef = collection(db, "assets");
 const usersRef = collection(db, "users");
@@ -28,28 +38,6 @@ let currentUser = null;
 let editingUserId = null;
 
 /* ================= HELPERS ================= */
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function toMillis(value) {
-  if (!value) return 0;
-  if (typeof value === "number") return value;
-  if (typeof value.toMillis === "function") return value.toMillis();
-  const parsed = new Date(value).getTime();
-  return Number.isNaN(parsed) ? 0 : parsed;
-}
-
-function formatDate(value) {
-  const ms = toMillis(value);
-  return ms ? new Date(ms).toLocaleString() : "-";
-}
-
 function bytesToHex(bytes) {
   return Array.from(bytes).map(b => b.toString(16).padStart(2, "0")).join("");
 }
@@ -84,6 +72,29 @@ async function hashPassword(password, saltHex) {
   return { hash: bytesToHex(new Uint8Array(bits)), salt: bytesToHex(salt) };
 }
 
+function serialNumberExists(serial, excludeId = null) {
+  if (!isValidSerial(serial)) return false;
+
+  const key = String(serial).trim().toLowerCase();
+
+  return allAssets.some(asset =>
+    asset.id !== excludeId &&
+    String(asset.serialNumber || "").trim().toLowerCase() === key
+  );
+}
+
+/* Chart.js dark-theme defaults */
+if (typeof Chart !== "undefined") {
+  Chart.defaults.color = "#8b93a7";
+  Chart.defaults.borderColor = "rgba(255,255,255,0.06)";
+  Chart.defaults.font.family = "Inter, system-ui, sans-serif";
+}
+
+/* Surface unexpected errors instead of failing silently */
+window.addEventListener("unhandledrejection", (event) => {
+  console.error("UNHANDLED ERROR:", event.reason);
+  showToast("Something went wrong. Please try again.", "error");
+});
 
 document.addEventListener("DOMContentLoaded", () => {
   const passInput = document.getElementById("loginPass");
@@ -324,9 +335,11 @@ function resetUI() {
 
   const adminLink = document.getElementById("adminLink");
   const usersLink = document.getElementById("usersLink");
+  const changePassLink = document.getElementById("changePassLink");
 
   if (adminLink) adminLink.style.display = "none";
   if (usersLink) usersLink.style.display = "none";
+  if (changePassLink) changePassLink.style.display = "none";
 }
 
 function closeAllModals() {
@@ -609,6 +622,9 @@ function applyUserToUI(user) {
 
   document.getElementById("loginBtn").style.display = "none";
 
+  const changePassLink = document.getElementById("changePassLink");
+  if (changePassLink) changePassLink.style.display = "flex";
+
   updateAdminSidebar(user.role);
   updateAddButtonUI();
 }
@@ -670,25 +686,13 @@ function renderAll() {
   renderAssets(allAssets);
   renderRecent(allAssets);
   populateCategoryFilter();
+  populateAssetOptions();
   renderDataHealth();
 }
 
 /* ================= DATA HEALTH ================= */
 function getDuplicateSerialGroups() {
-  const map = new Map();
-
-  allAssets.forEach(asset => {
-    const sn = String(asset.serialNumber || "").trim().toLowerCase();
-
-    if (!sn || sn === "n/a" || sn === "missing") return;
-
-    if (!map.has(sn)) map.set(sn, []);
-    map.get(sn).push(asset);
-  });
-
-  return Array.from(map.entries())
-    .filter(([, items]) => items.length > 1)
-    .sort((a, b) => b[1].length - a[1].length);
+  return groupDuplicateSerials(allAssets);
 }
 
 function renderDataHealth() {
@@ -861,12 +865,11 @@ function renderRecent(data){
 }
 /* ================= SEARCH ================= */
 function filterAssets(e) {
-  const q = e.target.value.toLowerCase();
+  const q = e.target.value.toLowerCase().trim();
 
   const filtered = allAssets.filter(a =>
-    (a.assetName || "").toLowerCase().includes(q) ||
-    (a.serialNumber || "").toLowerCase().includes(q) ||
-    (a.brandModel || "").toLowerCase().includes(q)
+    [a.assetName, a.serialNumber, a.brandModel, a.department, a.category, a.status]
+      .some(value => String(value || "").toLowerCase().includes(q))
   );
 
   renderAssets(filtered);
@@ -920,13 +923,8 @@ window.addAsset = async function () {
     return;
   }
 
-  // ✅ ONLY SN MUST BE UNIQUE
-  const snExists = allAssets.some(a =>
-    (a.serialNumber || "").toLowerCase() === sn.toLowerCase()
-  );
-
-  if (snExists) {
-    showToast("⚠ Serial Number already exists", "error");
+  if (serialNumberExists(sn)) {
+    showToast("Serial number already exists", "error");
     return;
   }
 
@@ -975,6 +973,8 @@ window.openEdit = function (id) {
   document.getElementById("editName").value = asset.assetName || "";
   document.getElementById("editSN").value = asset.serialNumber || "";
   document.getElementById("editBrandModel").value = asset.brandModel || "";
+  document.getElementById("editDepartment").value = asset.department || "";
+  document.getElementById("editCategory").value = asset.category || "";
   document.getElementById("editStatus").value = asset.status || "Active";
 
   document.getElementById("editModal").style.display = "flex";
@@ -983,19 +983,35 @@ window.openEdit = function (id) {
 window.saveEdit = async function () {
   if (!currentEditId) return;
 
+  if (!canEdit()) {
+    showToast("You do not have permission to edit assets", "error");
+    return;
+  }
+
+  const name = document.getElementById("editName").value.trim();
+  const sn = document.getElementById("editSN").value.trim();
+
+  if (!name || !sn) {
+    showToast("Asset name and serial number are required", "warning");
+    return;
+  }
+
+  if (serialNumberExists(sn, currentEditId)) {
+    showToast("Serial number already exists", "error");
+    return;
+  }
+
   try {
     await updateDoc(doc(db, "assets", currentEditId), {
-      assetName: document.getElementById("editName").value,
-      serialNumber: document.getElementById("editSN").value,
-      brandModel: document.getElementById("editBrandModel").value,
+      assetName: name,
+      serialNumber: sn,
+      brandModel: document.getElementById("editBrandModel").value.trim(),
+      department: document.getElementById("editDepartment").value || "N/A",
+      category: document.getElementById("editCategory").value || "Uncategorized",
       status: document.getElementById("editStatus").value
     });
 
-    await logActivity(
-      "EDIT",
-      "Updated asset",
-      document.getElementById("editName").value
-    );
+    await logActivity("EDIT", "Updated asset", name);
 
     closeModal();
     showToast("Asset updated", "success");
@@ -1144,6 +1160,87 @@ window.deleteUser = async function (id) {
   }
 };
 
+/* ================= CHANGE OWN PASSWORD ================= */
+window.openChangePassword = function () {
+  if (!currentUser?.id) {
+    showToast("Please log in again to change your password", "warning");
+    return;
+  }
+
+  ["currentPassword", "newPassword", "confirmPassword"].forEach(id => {
+    document.getElementById(id).value = "";
+  });
+
+  document.getElementById("passwordModal").style.display = "flex";
+};
+
+window.closePasswordModal = function () {
+  document.getElementById("passwordModal").style.display = "none";
+};
+
+window.changePassword = async function () {
+  if (!currentUser?.id) return;
+
+  const current = document.getElementById("currentPassword").value;
+  const next = document.getElementById("newPassword").value;
+  const confirmation = document.getElementById("confirmPassword").value;
+
+  if (!current || !next || !confirmation) {
+    showToast("Fill in all password fields", "warning");
+    return;
+  }
+
+  if (next.length < 6) {
+    showToast("New password must be at least 6 characters", "warning");
+    return;
+  }
+
+  if (next !== confirmation) {
+    showToast("New passwords do not match", "error");
+    return;
+  }
+
+  try {
+    const snap = await getDoc(doc(db, "users", currentUser.id));
+
+    if (!snap.exists()) {
+      showToast("User not found", "error");
+      return;
+    }
+
+    const data = snap.data();
+    let valid = false;
+
+    if (data.passwordHash && data.passwordSalt) {
+      const { hash } = await hashPassword(current, data.passwordSalt);
+      valid = hash === data.passwordHash;
+    } else if (data.password) {
+      valid = data.password === current;
+    }
+
+    if (!valid) {
+      showToast("Current password is incorrect", "error");
+      return;
+    }
+
+    const { hash, salt } = await hashPassword(next);
+
+    await updateDoc(doc(db, "users", currentUser.id), {
+      passwordHash: hash,
+      passwordSalt: salt,
+      password: deleteField()
+    });
+
+    await logActivity("EDIT USER", "Changed own password", currentUser.username);
+
+    closePasswordModal();
+    showToast("Password updated", "success");
+  } catch (err) {
+    console.error(err);
+    showToast("Failed to update password", "error");
+  }
+};
+
 window.closeModal = function () {
   document.getElementById("editModal").style.display = "none";
 };
@@ -1207,45 +1304,57 @@ window.toggleCategory = function (headerOrCat) {
 };
 
 /* ================= CHART ================= */
-function updateCharts(data, type){
+function updateCharts(data, type) {
+  const ctx = document.getElementById("analyticsChart");
+  if (!ctx) return;
 
-  const ctx =
-    document.getElementById("analyticsChart");
-
-  if(analyticsChart)
+  if (analyticsChart) {
     analyticsChart.destroy();
+    analyticsChart = null;
+  }
 
   const map = {};
 
   data.forEach(a => {
-
-    const key =
-      a[type] || "Unknown";
-
-    map[key] =
-      (map[key] || 0) + 1;
+    const key = a[type] || "Unknown";
+    map[key] = (map[key] || 0) + 1;
   });
 
-  analyticsChart =
-    new Chart(ctx, {
-      type: type === "status" ? "pie" : "bar",
-      data: {
-        labels: Object.keys(map),
-        datasets: [{
-          data: Object.values(map)
-        }]
-      },
-      options: {
-  responsive: true,
-  maintainAspectRatio: false
-  }     
-    });
+  if (Object.keys(map).length === 0) return;
 
-    setTimeout(() => {
-  if (analyticsChart) {
-    analyticsChart.resize();
-  }
-}, 100);
+  const palette = [
+    "#5b8cff", "#22c55e", "#f59e0b", "#ef4444",
+    "#a855f7", "#06b6d4", "#f472b6", "#eab308"
+  ];
+
+  analyticsChart = new Chart(ctx, {
+    type: type === "status" ? "doughnut" : "bar",
+    data: {
+      labels: Object.keys(map),
+      datasets: [{
+        data: Object.values(map),
+        backgroundColor: palette,
+        borderWidth: 0,
+        borderRadius: type === "status" ? 0 : 8
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: type === "status" ? "62%" : undefined,
+      plugins: {
+        legend: {
+          position: type === "status" ? "right" : "top"
+        }
+      },
+      scales: type === "status" ? {} : {
+        y: {
+          beginAtZero: true,
+          ticks: { precision: 0 }
+        }
+      }
+    }
+  });
 }
 
 /* ================= REPORTS ================= */
@@ -1688,30 +1797,6 @@ window.closeImportPreview = function () {
   pendingImportRows = [];
 };
 
-function normalizeKey(key) {
-  return key
-    .toLowerCase()
-    .replace(/\s+/g, "")   // remove spaces
-    .replace(/_/g, "");
-}
-
-function findValue(row, targetKeys) {
-  const normalizedRow = {};
-
-  Object.keys(row).forEach(key => {
-    normalizedRow[normalizeKey(key)] = row[key];
-  });
-
-  for (const key of targetKeys) {
-    const value = normalizedRow[normalizeKey(key)];
-    if (value !== undefined && value !== "") {
-      return value;
-    }
-  }
-
-  return "missing";
-}
-
 window.exportPDF = function () {
 
   const data = getCleanExportData();
@@ -1785,19 +1870,78 @@ function populateCategoryFilter() {
   const select = document.getElementById("exportCategory");
   if (!select) return;
 
+  const previous = select.value;
+
   const categories = allAssets
     .map(a => a.category?.trim())
     .filter(c => c && c !== "N/A");
 
-  const uniqueCategories = [...new Set(categories)];
+  const uniqueCategories = [...new Set(categories)].sort();
 
   select.innerHTML = `
     <option value="all">All Categories</option>
     ${uniqueCategories
-      .sort()
-      .map(c => `<option value="${c}">${c}</option>`)
+      .map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
       .join("")}
   `;
+
+  if (previous && Array.from(select.options).some(o => o.value === previous)) {
+    select.value = previous;
+  }
+}
+
+/* ================= DYNAMIC FORM OPTIONS ================= */
+const DEFAULT_CATEGORIES = [
+  "Laptop", "Desktop", "Printer", "Monitor", "HHT", "AP",
+  "POS", "POS Printer", "POS Scanner", "POS Monitor", "POS Keyboard"
+];
+
+const DEFAULT_DEPARTMENTS = ["IT", "HR", "Finance", "Operations"];
+
+function populateAssetOptions() {
+  const categories = [...new Set([
+    ...DEFAULT_CATEGORIES,
+    ...allAssets.map(a => (a.category || "").trim()).filter(Boolean)
+  ])].sort((a, b) => a.localeCompare(b));
+
+  const departments = [...new Set([
+    ...DEFAULT_DEPARTMENTS,
+    ...allAssets.map(a => (a.department || "").trim()).filter(Boolean)
+  ])].sort((a, b) => a.localeCompare(b));
+
+  [
+    { id: "category", placeholder: "Select category" },
+    { id: "editCategory", placeholder: "Select category" }
+  ].forEach(({ id, placeholder }) => {
+    const select = document.getElementById(id);
+    if (!select) return;
+
+    const previous = select.value;
+
+    select.innerHTML = `
+      <option value="">${placeholder}</option>
+      ${categories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("")}
+    `;
+
+    if (previous) select.value = previous;
+  });
+
+  [
+    { id: "department", placeholder: "Select department" },
+    { id: "editDepartment", placeholder: "Select department" }
+  ].forEach(({ id, placeholder }) => {
+    const select = document.getElementById(id);
+    if (!select) return;
+
+    const previous = select.value;
+
+    select.innerHTML = `
+      <option value="">${placeholder}</option>
+      ${departments.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join("")}
+    `;
+
+    if (previous) select.value = previous;
+  });
 }
 
 function getFilteredAssets() {

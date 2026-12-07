@@ -6,12 +6,14 @@ Asset tracking dashboard for IT equipment: assets grouped by category, Excel imp
 
 ## Features
 
-- Dashboard with KPI cards, status/category/department charts (Chart.js)
-- Asset CRUD with serial-number uniqueness check
+- Dashboard with KPI cards, status/category/department charts (Chart.js) and a data-health check for duplicate serial numbers
+- Asset CRUD with serial-number uniqueness check (placeholder serials like N/A are allowed)
 - Folder-style categories with rename/delete (batched writes)
+- Dynamic category/department options built from existing inventory
 - Excel import (preview before import) and Excel/PDF export
-- Activity log and user management (admin/staff roles)
+- Activity log and user management (admin/staff roles), plus self-service password change
 - Real-time list updates through a Firestore `onSnapshot` listener
+- Offline-first Firestore cache (works when the connection drops)
 
 ## Stack
 
@@ -25,8 +27,10 @@ Asset tracking dashboard for IT equipment: assets grouped by category, Excel imp
 | --- | --- |
 | `index.html` | Layout and modals |
 | `app.js` | Application logic |
+| `utils.js` | Pure helpers (escaping, dates, spreadsheet parsing, duplicate detection) |
 | `firebase.js` | Firebase project config |
 | `style.css` | Styles |
+| `tests/` | Unit tests for the pure helpers |
 
 `main.js`, `service.js` and `ui.js` are leftovers from an unfinished refactor and are not loaded by `index.html`.
 
@@ -37,6 +41,12 @@ ES modules need a server, not `file://`:
 ```powershell
 npx serve .
 # or use the VS Code "Live Server" extension
+```
+
+## Tests
+
+```powershell
+node --test tests/utils.test.mjs
 ```
 
 ## Deploy

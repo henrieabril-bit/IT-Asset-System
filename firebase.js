@@ -1,5 +1,9 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { getFirestore } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import {
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager
+} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 // Firebase config (FIXED)
 const firebaseConfig = {
@@ -15,5 +19,10 @@ const firebaseConfig = {
 // Init Firebase
 const app = initializeApp(firebaseConfig);
 
-// Firestore DB
-export const db = getFirestore(app);
+// Firestore DB with an offline-first cache (keeps working when the
+// connection drops and syncs when it returns)
+export const db = initializeFirestore(app, {
+  localCache: persistentLocalCache({
+    tabManager: persistentMultipleTabManager()
+  })
+});

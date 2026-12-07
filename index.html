@@ -55,6 +55,7 @@
         </div>
       </div>
 
+      <a href="#" id="changePassLink" onclick="openChangePassword()" style="display:none">🔑 Change Password</a>
       <a href="#" id="loginBtn" onclick="openLoginModal()">🔐 Login</a>
       <a href="#" onclick="logout()">🚪 Logout</a>
 
@@ -420,6 +421,20 @@
     </label>
 
     <label class="field">
+      <span>Department</span>
+      <select id="editDepartment">
+        <option value="">Select department</option>
+      </select>
+    </label>
+
+    <label class="field">
+      <span>Category</span>
+      <select id="editCategory">
+        <option value="">Select category</option>
+      </select>
+    </label>
+
+    <label class="field">
       <span>Status</span>
       <select id="editStatus">
         <option value="Active">Active</option>
@@ -493,6 +508,36 @@
     <div class="modal-actions">
       <button class="btn secondary" onclick="closeUserModal()">Cancel</button>
       <button class="btn primary" onclick="saveUser()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- CHANGE PASSWORD -->
+<div id="passwordModal" class="modal">
+  <div class="modal-content">
+    <div class="modal-header">
+      <h2>Change Password</h2>
+      <button class="icon-btn" type="button" onclick="closePasswordModal()" aria-label="Close">✕</button>
+    </div>
+
+    <label class="field">
+      <span>Current Password</span>
+      <input id="currentPassword" type="password" autocomplete="current-password">
+    </label>
+
+    <label class="field">
+      <span>New Password</span>
+      <input id="newPassword" type="password" autocomplete="new-password">
+    </label>
+
+    <label class="field">
+      <span>Confirm New Password</span>
+      <input id="confirmPassword" type="password" autocomplete="new-password">
+    </label>
+
+    <div class="modal-actions">
+      <button class="btn secondary" onclick="closePasswordModal()">Cancel</button>
+      <button class="btn primary" onclick="changePassword()">Update Password</button>
     </div>
   </div>
 </div>

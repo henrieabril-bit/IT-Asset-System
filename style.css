@@ -125,18 +125,20 @@ body {
   padding: 2px 4px 8px;
 }
 
-.brand-mark {
-  width: 42px;
-  height: 42px;
+.brand-logo {
+  width: 46px;
+  height: 46px;
   flex: none;
   border-radius: 12px;
-  display: grid;
-  place-items: center;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
+}
 
-  background: linear-gradient(135deg, var(--primary), #8fb2ff);
-  color: #06101f;
-  font-weight: 800;
-  letter-spacing: -0.02em;
+.login-logo {
+  display: block;
+  width: 84px;
+  height: 84px;
+  margin: 0 auto 14px;
+  border-radius: 16px;
 }
 
 .brand-text strong {
